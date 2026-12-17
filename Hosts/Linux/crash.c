@@ -1,4 +1,11 @@
+#ifdef REFRESH_NATIVE
+#include "amd64/bridge.h"
+#include "settings.h"
+#include "exports.h"
+#include <SDL.h>
+#else
 #include "host.h"
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -11,11 +18,25 @@
 #include <ucontext.h>
 #include <unistd.h>
 
+#ifndef REFRESH_GUEST
 /* Prepared before SDL starts threads. Never copy a profile name, a device
  * string, the command line, or arbitrary guest memory into a report. */
 static int directory = -1, notify = -1;
 static char temporary[48], header[256];
 static uintptr_t retail_base, retail_size;
+extern char __executable_start[], etext[];
+#endif
+
+#ifdef REFRESH_NATIVE
+/* Read the same lock-free snapshots the game thread publishes, including
+ * its four-byte pointers to immutable labels in the embedded image. */
+struct Item { uint32_t label; int id; };
+#define frames (*(atomic_uint *)ptr(GUEST_frames))
+#define last_click (*(atomic_uint *)ptr(GUEST_last_click))
+#define last_item (*(_Atomic(struct Item) *)ptr(GUEST_last_item))
+#define vehicle (*(_Atomic(struct Item) *)ptr(GUEST_vehicle))
+#define host_settings (*(const Settings *)ptr(GUEST_host_settings))
+#else
 static atomic_uint frames;
 /* Only immutable, host-owned labels. Never follow a game object or read a
  * tooltip string from a signal handler, even if the object is still alive. */
@@ -24,7 +45,6 @@ static _Atomic(struct Item) last_item = {"None", -1};
 static _Atomic(struct Item) vehicle;
 _Static_assert(__atomic_always_lock_free(sizeof(struct Item), 0), "signal-safe selection snapshot");
 static atomic_uint last_click;
-extern char __executable_start[], etext[];
 
 void host_crash_frame(unsigned count)
 {
@@ -67,6 +87,9 @@ void host_crash_menu(bool single, unsigned item)
         host_crash_item(single ? single_items[item] : main_items[item], -1);
 }
 
+#endif
+
+#ifndef REFRESH_GUEST
 struct Notice {
     char saved;
     char text[640];
@@ -167,7 +190,7 @@ static void number(struct Text *out, unsigned value, unsigned base)
 
 static void describe(struct Text *out, struct Item item)
 {
-    put(out, item.label);
+    put(out, (const char *)(uintptr_t)item.label);
     if (item.id >= 0) {
         put(out, " #");
         number(out, item.id, 10);
@@ -207,6 +230,11 @@ static void report(const char *reason, uintptr_t pc)
     if (pc - retail_base < retail_size) {
         put(&out, "mc.exe + 0x");
         number(&out, pc - retail_base, 16);
+#ifdef REFRESH_NATIVE
+    } else if (pc >= GUEST_BASE && pc < GUEST_TEXT_END) {
+        put(&out, "monopoly-tycoon-linux guest + 0x");
+        number(&out, pc - GUEST_BASE, 16);
+#endif
     } else if (pc >= (uintptr_t)__executable_start && pc < (uintptr_t)etext) {
         put(&out, "monopoly-tycoon-linux + 0x");
         number(&out, pc - (uintptr_t)__executable_start, 16);
@@ -234,8 +262,15 @@ void host_crash_error(const char *format, uintptr_t caller)
     report(reason, caller);
 }
 
-static void fatal_signal(int sig, siginfo_t *info, void *context)
+#ifdef REFRESH_NATIVE
+extern void engine_signal(int, siginfo_t *, void *);
+#else
+#define engine_signal fatal_signal
+static
+#endif
+void fatal_signal(int sig, siginfo_t *info, void *context)
 {
+    (void)info;
     const char *reason;
     switch (sig) {
     case SIGSEGV: reason = "SIGSEGV (invalid memory access)"; break;
@@ -245,7 +280,11 @@ static void fatal_signal(int sig, siginfo_t *info, void *context)
     default:      reason = "SIGABRT (abort)"; break;
     }
     ucontext_t *cpu = context;
+#ifdef REFRESH_NATIVE
+    report(reason, cpu->uc_mcontext.gregs[REG_RIP]);
+#else
     report(reason, cpu->uc_mcontext.gregs[REG_EIP]);
+#endif
     /* SA_RESETHAND restored the default action. Preserve signal exit status. */
     raise(sig);
 }
@@ -254,7 +293,7 @@ void host_crash_init(int state, uintptr_t base, size_t size)
 {
     const Settings *s = &host_settings;
     const DisplayMode *m = &display_modes[s->mode];
-    snprintf(header, sizeof header, "MonopolyTycoon-Refresh " REFRESH_VERSION " | Linux i386 | retail 1.4 #543\n"
+    snprintf(header, sizeof header, "MonopolyTycoon-Refresh " REFRESH_VERSION " | " REFRESH_PLATFORM " | retail 1.4 #543\n"
              "Display: %dx%dx%d %s, %s\nClean Play: %s\n",
              m->width, m->height, m->depth, s->windowed ? "windowed" : "fullscreen",
              s->software ? "software" : "OpenGL", s->clean_play ? "on" : "off");
@@ -268,9 +307,10 @@ void host_crash_init(int state, uintptr_t base, size_t size)
     stack_t alternate = {.ss_sp = stack, .ss_size = sizeof stack}, current;
     if (!sigaltstack(NULL, &current) && (current.ss_flags & SS_DISABLE))
         sigaltstack(&alternate, NULL);
-    struct sigaction action = {.sa_sigaction = fatal_signal, .sa_flags = SA_SIGINFO | SA_RESETHAND | SA_ONSTACK};
+    struct sigaction action = {.sa_sigaction = engine_signal, .sa_flags = SA_SIGINFO | SA_RESETHAND | SA_ONSTACK};
     sigfillset(&action.sa_mask);
     const int signals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
     for (size_t i = 0; i < SDL_arraysize(signals); ++i)
         if (sigaction(signals[i], &action, NULL)) host_log("Cannot install crash handler for signal %d\n", signals[i]);
 }
+#endif

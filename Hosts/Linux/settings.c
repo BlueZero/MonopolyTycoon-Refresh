@@ -18,6 +18,7 @@ const DisplayMode display_modes[] = {
     {640,480,16}, {800,600,16}, {1024,768,16}, {1280,960,16}, {1600,1200,16}
 };
 
+#ifndef REFRESH_GUEST
 static bool inside(const char *path, const char *dir)
 {
     size_t n = strlen(dir);
@@ -204,3 +205,4 @@ fail: {
     return -1;
 }
 }
+#endif

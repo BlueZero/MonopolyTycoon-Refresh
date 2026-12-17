@@ -1,9 +1,13 @@
+#ifdef REFRESH_NATIVE
+#include "amd64/bridge.h"
+#else
 #include "host.h"
 /* OpenGL uses the native calling convention, not the Win32 SDK's. */
 #undef APIENTRY
 #undef APIENTRYP
 #define GL_GLEXT_PROTOTYPES 1
 #include <SDL_opengl.h>
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <float.h>
@@ -17,6 +21,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#ifndef REFRESH_GUEST
 /* Only the parent reads nonblocking. Backpressure on the write ends bounds
  * decoded data and lets a paused track suspend without a worker thread. */
 int host_decoder_start(char *const args[], pid_t *child, int *output, int *sound)
@@ -57,6 +62,9 @@ bool host_decoder_finish(pid_t child, bool finished)
     return result > 0 && WIFEXITED(status) && !WEXITSTATUS(status);
 }
 
+#endif
+
+#ifndef REFRESH_NATIVE
 /* The supplied MPEG has 320x240 progressive pictures at 40 ms intervals.
  * FFmpeg reports a 50 Hz field rate, not 50 distinct frames per second. */
 enum { WIDTH = 320, HEIGHT = 240, FRAME = WIDTH * HEIGHT * 3, FRAME_MS = 40 };
@@ -245,3 +253,4 @@ void host_startup_bind(void)
     host_bind_call(0x4b9b19, (uintptr_t)wait_for_loading);
     host_bind_call(0x4b1886, (uintptr_t)reset_scene_audio);
 }
+#endif

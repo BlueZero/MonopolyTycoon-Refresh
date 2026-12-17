@@ -8,6 +8,8 @@ Play **Monopoly Tycoon (2001)** on Linux without Wine. Refresh adds widescreen s
 
 ## Downloads
 
+Get the ready-to-play ZIP from **[GitHub Releases](https://github.com/BlueZero/MonopolyTycoon-Refresh/releases)**. Choose the asset named for your platform, not GitHub’s automatic **Source code** archives.
+
 | Platform | Package |
 | --- | --- |
 | Linux (32-bit x86) | **[Download Linux ZIP](https://github.com/BlueZero/MonopolyTycoon-Refresh/releases/download/v0.1.0-beta.1/MonopolyTycoon-Refresh-linux-i386.zip)** |
@@ -29,7 +31,7 @@ Refresh is a hybrid port, not a full recompilation. It runs most of the original
 
 If your file manager drops executable permissions, run `chmod +x monopoly-tycoon-launcher monopoly-tycoon-linux` in the game folder.
 
-You’ll need x86 Linux with 32-bit support, 32-bit SDL2, OpenGL drivers, and OpenSSL. The launcher also needs 32-bit GTK 3. Install FFmpeg for music and the intro movie. Opening the crash report folder from the dialog uses `xdg-open` (xdg-utils).
+The **beta ZIP** needs x86 Linux with 32-bit support, 32-bit SDL2, OpenGL drivers, OpenSSL and GTK 3. For a system without 32-bit libraries, use the [x86-64 source build](#build-from-source-on-linux). Both versions use FFmpeg for music and the intro movie, and `xdg-open` (xdg-utils) to open the crash report folder.
 
 **Advanced Options → Clean Play** fixes the auction reload exploit. It’s off by default to preserve classic behavior.
 
@@ -50,17 +52,18 @@ If no dialog appears, check `~/.local/share/monopoly-tycoon/retail/last-crash.tx
 
 ## Build from source on Linux
 
-Install GNU Make, GCC with `-m32` support, the corresponding 32-bit development libraries, Wine SDK headers, pkg-config, and Python 3 with Capstone and pefile. From the repository root, build the `Hosts/Linux` sources without installing:
+On **x86-64 Linux**, the default build is experimental. Both programs use native 64-bit libraries. The CPU still executes the original 32-bit game code in compatibility mode. This needs a kernel with the x86 compatibility code segment and user-mode FSGSBASE enabled. It is not an ARM port.
+
+Install GNU Make 4.3+, GCC, GNU binutils, pkg-config, Python 3 with Capstone and pefile, Wine Windows headers, and **native** development files for glibc, SDL2, OpenGL, OpenSSL and GTK 3. GCC must be able to emit `-m32` instructions, but the adapter is freestanding: no 32-bit startup files, libraries or dynamic loader are linked. Wine supplies declarations only. If necessary, set `WINE_HEADERS` to the directory containing `windows.h`.
 
 ```sh
-make linux GAME_DIR="/path/to/Monopoly Tycoon"
+make -j4 GAME_DIR="/path/to/Monopoly Tycoon"
+build/Linux64/monopoly-tycoon-linux --game-dir "/path/to/Monopoly Tycoon" --check
 ```
 
-The player and launcher are in `build/Linux/`. To build and install both beside `mc.exe` in one step, run:
+To play without installing, omit `--check`. To use the launcher, copy both executables from `build/Linux64/` beside `mc.exe`, or run `make install64 GAME_DIR="/path/to/Monopoly Tycoon"`. **This replaces any existing Refresh executables there.** Saves and settings use the same private directory as the beta.
 
-```sh
-make port-drop-in GAME_DIR="/path/to/Monopoly Tycoon"
-```
+For the original i386 build, use `make linux GAME_DIR="/path/to/Monopoly Tycoon"` and `make port-drop-in GAME_DIR="/path/to/Monopoly Tycoon"` with the 32-bit development libraries installed. Its output stays in `build/Linux/`.
 
 ## License
 

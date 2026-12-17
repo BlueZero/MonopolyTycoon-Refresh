@@ -3,7 +3,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#ifndef REFRESH_GUEST
 #include <openssl/sha.h>
+#endif
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -68,8 +70,13 @@ static void map_release(int dir)
         done += n;
     }
     close(fd);
+#ifdef REFRESH_GUEST
+    extern bool verify_image(const unsigned char *, size_t, const unsigned char *);
+    if (!verify_image(image, SOURCE_SIZE, digest))
+#else
     unsigned char hash[SHA256_DIGEST_LENGTH];
     if (!SHA256(image, SOURCE_SIZE, hash) || memcmp(hash, digest, sizeof hash))
+#endif
         host_fail("Unsupported mc.exe SHA-256; no code was loaded");
     void *base = mmap((void *)BASE, IMAGE_SIZE, PROT_READ | PROT_WRITE,
                       MAP_ANONYMOUS | MAP_PRIVATE | MAP_FIXED_NOREPLACE, -1, 0);
@@ -214,6 +221,7 @@ static void link_release(void)
     }
 }
 
+#ifndef REFRESH_GUEST
 /* MSVC's static runtime links exception records via FS:0. Linux i386 uses
  * GS for its own TLS; install FS only on the thread entering the game. */
 static void thread_context(void)
@@ -235,6 +243,7 @@ static void thread_context(void)
     uint16_t selector = (segment.entry_number << 3) | 3;
     __asm__ volatile ("movw %0, %%fs" :: "rm" (selector) : "memory");
 }
+#endif
 
 static void setup_state(void)
 {
@@ -316,9 +325,11 @@ int main(int argc, char **argv)
     close(root);
     if (!check) setup_state();
     link_release();
+#ifndef REFRESH_GUEST
     thread_context();
+#endif
     if (check) {
-        puts("Refresh " REFRESH_VERSION " | Monopoly Tycoon v1.4 (#543): verified mc.exe, required data present; Linux i386 link ready");
+        puts("Refresh " REFRESH_VERSION " | Monopoly Tycoon v1.4 (#543): verified mc.exe, required data present; " REFRESH_PLATFORM " link ready");
         return 0;
     }
     host_log("Retail: %s\nState: private user data\n", game == executable ? "beside player" : "--game-dir");

@@ -100,7 +100,7 @@ static void append_settings(GString *text, int fd)
 
 static GString *collect(const char *directory)
 {
-    GString *text = g_string_new("MonopolyTycoon-Refresh " REFRESH_VERSION " | Linux i386\n");
+    GString *text = g_string_new("MonopolyTycoon-Refresh " REFRESH_VERSION " | " REFRESH_PLATFORM "\n");
     g_autofree char *launcher = checksum(directory, "monopoly-tycoon-launcher");
     g_autofree char *player = checksum(directory, "monopoly-tycoon-linux");
     g_autofree char *game = checksum(directory, "mc.exe");

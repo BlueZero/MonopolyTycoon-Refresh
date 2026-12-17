@@ -5,6 +5,11 @@
 #include <limits.h>
 
 #define REFRESH_VERSION "v0.1.0-beta.1"
+#if defined(REFRESH_NATIVE) || defined(REFRESH_GUEST)
+#define REFRESH_PLATFORM "Linux x86-64"
+#else
+#define REFRESH_PLATFORM "Linux i386"
+#endif
 
 typedef struct { int width, height, depth; } DisplayMode;
 extern const DisplayMode display_modes[13];

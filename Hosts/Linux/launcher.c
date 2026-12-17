@@ -84,7 +84,7 @@ int main(int argc, char **argv)
     add_button(home, "Advanced Options", 281, 22, G_CALLBACK(advanced_options), directory);
     add_button(home, "Generate Diagnostic Report", 303, 21, G_CALLBACK(diagnostic_report), directory);
     add_button(home, "Exit", 324, 23, G_CALLBACK(gtk_main_quit), NULL);
-    GtkWidget *version = gtk_label_new("Monopoly Tycoon v1.4 (#543)  |  Refresh " REFRESH_VERSION);
+    GtkWidget *version = gtk_label_new("Monopoly Tycoon v1.4 (#543)  |  Refresh " REFRESH_VERSION "  |  " REFRESH_PLATFORM);
     gtk_widget_set_name(version, "version");
     gtk_widget_set_size_request(version, 363, 24);
     gtk_fixed_put(home, version, 11, 362);
