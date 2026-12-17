@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <limits.h>
 
-#define REFRESH_VERSION "v0.1.0-beta.1"
+#define REFRESH_VERSION "v0.1.0-beta.2"
 #if defined(REFRESH_NATIVE) || defined(REFRESH_GUEST)
 #define REFRESH_PLATFORM "Linux x86-64"
 #else

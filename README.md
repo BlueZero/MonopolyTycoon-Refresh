@@ -4,7 +4,7 @@
 
 Play **Monopoly Tycoon (2001)** on Linux without Wine. Refresh adds widescreen support up to 1080p, a native launcher, and fixes for auctions and tutorials.
 
-**[Open beta · v0.1.0-beta.1](https://github.com/BlueZero/MonopolyTycoon-Refresh/releases/tag/v0.1.0-beta.1)** focuses on Linux single-player. Testing has been limited, and multiplayer is unavailable. Please back up your saves before playing.
+**[Open beta · v0.1.0-beta.2](https://github.com/BlueZero/MonopolyTycoon-Refresh/releases/tag/v0.1.0-beta.2)** is beta software, not a stable release. Testing has been limited to Linux single-player. Multiplayer is unavailable. Back up your saves before playing.
 
 ## Downloads
 
@@ -12,7 +12,8 @@ Get the ready-to-play ZIP from **[GitHub Releases](https://github.com/BlueZero/M
 
 | Platform | Package |
 | --- | --- |
-| Linux (32-bit x86) | **[Download Linux ZIP](https://github.com/BlueZero/MonopolyTycoon-Refresh/releases/download/v0.1.0-beta.1/MonopolyTycoon-Refresh-linux-i386.zip)** |
+| Linux x86-64 (recommended) | **[Download 64-bit ZIP](https://github.com/BlueZero/MonopolyTycoon-Refresh/releases/download/v0.1.0-beta.2/MonopolyTycoon-Refresh-linux-x86_64.zip)** |
+| Linux i386 (legacy) | [Download 32-bit ZIP](https://github.com/BlueZero/MonopolyTycoon-Refresh/releases/download/v0.1.0-beta.2/MonopolyTycoon-Refresh-linux-i386.zip) |
 | Windows (x86) | Planned — no Windows build or download yet |
 
 **Windows users:** GitHub’s source archive currently builds only the Linux player and launcher. Neither the Linux ZIP nor a build under WSL produces a native Windows `.exe`.
@@ -25,13 +26,16 @@ Refresh is a hybrid port, not a full recompilation. It runs most of the original
 
 ## Play on Linux
 
-1. Copy the Linux ZIP into the folder containing `mc.exe`. No compilation required.
+1. Copy **one** Linux ZIP into the folder containing `mc.exe`. Both ZIPs use the same filenames. No compilation required.
 2. Choose **Extract Here**. Both executables should sit beside `mc.exe`, not in a subfolder.
 3. Run `monopoly-tycoon-launcher` and select **Play**, or run `monopoly-tycoon-linux` directly.
 
 If your file manager drops executable permissions, run `chmod +x monopoly-tycoon-launcher monopoly-tycoon-linux` in the game folder.
 
-The **beta ZIP** needs x86 Linux with 32-bit support, 32-bit SDL2, OpenGL drivers, OpenSSL and GTK 3. For a system without 32-bit libraries, use the [x86-64 source build](#build-from-source-on-linux). Both versions use FFmpeg for music and the intro movie, and `xdg-open` (xdg-utils) to open the crash report folder.
+- **x86-64:** Uses native 64-bit libraries and graphics drivers. The CPU and Linux kernel must support x86 compatibility mode and user-mode FSGSBASE. No 32-bit libraries required.
+- **i386:** Requires 32-bit execution support, libraries and graphics drivers.
+
+Both builds use glibc, SDL2, OpenGL and OpenSSL, plus GTK 3 for the launcher. If your distribution has incompatible library versions, [build from source](#build-from-source-on-linux). Install FFmpeg for music and the intro movie, and `xdg-open` (xdg-utils) to open the crash report folder.
 
 **Advanced Options → Clean Play** fixes the auction reload exploit. It’s off by default to preserve classic behavior.
 
@@ -52,7 +56,7 @@ If no dialog appears, check `~/.local/share/monopoly-tycoon/retail/last-crash.tx
 
 ## Build from source on Linux
 
-On **x86-64 Linux**, the default build is experimental. Both programs use native 64-bit libraries. The CPU still executes the original 32-bit game code in compatibility mode. This needs a kernel with the x86 compatibility code segment and user-mode FSGSBASE enabled. It is not an ARM port.
+On **x86-64 Linux**, the default build uses native 64-bit libraries. The CPU still executes the original 32-bit game code in compatibility mode. This is not an ARM port.
 
 Install GNU Make 4.3+, GCC, GNU binutils, pkg-config, Python 3 with Capstone and pefile, Wine Windows headers, and **native** development files for glibc, SDL2, OpenGL, OpenSSL and GTK 3. GCC must be able to emit `-m32` instructions, but the adapter is freestanding: no 32-bit startup files, libraries or dynamic loader are linked. Wine supplies declarations only. If necessary, set `WINE_HEADERS` to the directory containing `windows.h`.
 
