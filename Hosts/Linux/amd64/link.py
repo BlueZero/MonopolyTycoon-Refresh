@@ -1,4 +1,5 @@
 """Link the freestanding adapter without a 32-bit CRT, interpreter or libraries."""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -38,14 +39,28 @@ def gates(obj):
 def exports(image):
     addresses = {name: int(value, 16) for value, kind, name in (line.split() for line in nm(image))}
     names = 'main guest_return frames last_click last_item vehicle host_settings host_verbose'
-    for name in names.split():
-        print(f'#define GUEST_{name} 0x{addresses[name]:x}u')
-    for name in ('base', 'text_end', 'data', 'end', 'tls', 'tls_init_end', 'tls_end'):
-        print(f'#define GUEST_{name.upper()} 0x{addresses["guest_" + name]:x}u')
+    with Path('exports.h').open('w') as header:
+        for name in names.split():
+            print(f'#define GUEST_{name} 0x{addresses[name]:x}u', file=header)
+        for name in ('base', 'text_end', 'data', 'end', 'tls', 'tls_init_end', 'tls_end'):
+            print(f'#define GUEST_{name.upper()} 0x{addresses["guest_" + name]:x}u', file=header)
 
 
 if __name__ == '__main__':
-    if sys.argv[1] == 'gates':
-        gates(sys.argv[2])
-    else:
-        exports(sys.argv[2])
+    adapter, script, output = (Path(arg).resolve() for arg in sys.argv[1:])
+    output.mkdir(exist_ok=True)
+    os.chdir(output)
+    gates(adapter)
+    subprocess.run(['as', '--32', '-o', 'calls.o', 'calls.S'], check=True)
+    subprocess.run(['ld', '-m', 'elf_i386', '-z', 'noexecstack', '-T', script,
+                    '-o', 'engine', adapter, 'calls.o'], check=True)
+    exports('engine')
+    subprocess.run(['objcopy', '-O', 'binary', 'engine', 'engine.bin'], check=True)
+    subprocess.run(['as', '--64', '-o', 'image.o'], check=True, text=True, input="""
+.section .rodata
+.globl image_start, image_end
+image_start:
+.incbin "engine.bin"
+image_end:
+.section .note.GNU-stack,"",@progbits
+""")

@@ -1,10 +1,14 @@
 #include "host.h"
 #include <d3d8.h>
+#ifdef _WIN32
+#include "win_gl.h"
+#else
 /* Native OpenGL entry points are cdecl, not the SDK's Win32 stdcall. */
 #undef APIENTRY
 #undef APIENTRYP
 #define GL_GLEXT_PROTOTYPES 1
 #include <SDL_opengl.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -1025,6 +1029,13 @@ static HRESULT WINAPI d3d_create(IDirect3D8 *self, UINT a, D3DDEVTYPE t, HWND wi
         object_release(d);
         return D3DERR_NOTAVAILABLE;
     }
+#ifdef _WIN32
+    if (!win_gl_load()) {
+        host_log("video: %s\n", host_detail(SDL_GetError()));
+        object_release(d);
+        return D3DERR_NOTAVAILABLE;
+    }
+#endif
     GLint bits = 0;
     glGetIntegerv(GL_DEPTH_BITS, &bits);
     if (p->EnableAutoDepthStencil && bits < 16) {

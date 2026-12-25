@@ -1,0 +1,24 @@
+.{
+    .name = .monopoly_tycoon_refresh,
+    .version = "0.1.0-beta.3",
+    .fingerprint = 0x53401145d30ce20a,
+    .minimum_zig_version = "0.17.1",
+    .paths = .{ "build.zig", "build.zig.zon", "Hosts", "README.md", "LICENSE" },
+    .dependencies = .{
+        .ffmpeg = .{
+            .url = "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+            .hash = "N-V-__8AAMDOlAXQeLpFtYFR0kdOxUWLRkkgNwwS-rWaO3FL",
+            .lazy = true,
+        },
+        .pl_mpeg = .{
+            .url = "https://codeload.github.com/phoboslab/pl_mpeg/tar.gz/c871f2be022ece7ef4f64230b4fb8e1fb9eb6023",
+            .hash = "N-V-__8AALCIAgB4Qox9C4wcjHXNYu70bdzbzRTle3bAn0c9",
+            .lazy = true,
+        },
+        .sdl_windows = .{
+            .url = "https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-mingw.tar.gz",
+            .hash = "N-V-__8AAN_PeAXbDpY2lT-l3MpNAO7FaMLoNjfQsJwmu0k9",
+            .lazy = true,
+        },
+    },
+}

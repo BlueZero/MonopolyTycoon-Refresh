@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "launcher.h"
+#include "identity.h"
 #include "settings.h"
 #include <SDL.h>
 #include <SDL_opengl.h>
@@ -109,7 +110,12 @@ static GString *collect(const char *directory)
                            !game ? "missing or unreadable" : !strcmp(game, RETAIL_SHA256) ? "1.4 #543 verified" : "unsupported mc.exe");
     g_autofree char *os = g_get_os_info(G_OS_INFO_KEY_ID);
     g_autofree char *version = g_get_os_info(G_OS_INFO_KEY_VERSION_ID);
+#ifdef REFRESH_LIBAV
+    const char *decoder = "embedded FFmpeg 9.1 (LGPL 2.1 or later)";
+#else
     g_autofree char *ffmpeg = g_find_program_in_path("ffmpeg");
+    const char *decoder = ffmpeg ? "found" : "not found";
+#endif
     struct utsname system;
     SDL_version sdl;
     SDL_GetVersion(&sdl);
@@ -118,7 +124,7 @@ static GString *collect(const char *directory)
                            label(os), version ? " " : "", version ? label(version) : "",
                            uname(&system) ? "unavailable" : label(system.machine), gnu_get_libc_version(),
                            sdl.major, sdl.minor, sdl.patch, gtk_get_major_version(), gtk_get_minor_version(),
-                           gtk_get_micro_version(), ffmpeg ? "found" : "not found");
+                           gtk_get_micro_version(), decoder);
     g_free(probe_renderer(text));
     return text;
 }

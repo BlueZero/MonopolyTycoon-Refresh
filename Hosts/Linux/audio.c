@@ -1,5 +1,6 @@
 #define CONST_VTABLE
 #include "host.h"
+#include "media_io.h"
 #include <mmsystem.h>
 #include <dsound.h>
 #undef interface
@@ -13,7 +14,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <unistd.h>
+#ifdef _WIN32
+#include <io.h>
+#endif
 
 /* Retail imports: DSOUND ordinal 2 is EnumerateA; ordinal 11 is Create8.
  * SDL owns the output device, not any guest buffer or guest worker thread. */
@@ -235,28 +238,56 @@ static float sample_at(const AudioBuffer *buffer, DWORD frame, unsigned channel)
 }
 
 /* One retail music object, separate from the DirectSound effect buffers.
- * The game thread owns the decoder process and guest fields. The SDL thread
- * only consumes ready PCM from a nonblocking pipe under audio_mutex. */
+ * The game thread owns the decoder and guest fields. The SDL thread
+ * only consumes ready PCM under audio_mutex. */
 static struct {
+#ifdef REFRESH_LIBAV
+    bool decoder;
+#elif defined(_WIN32)
+    WinMusic *decoder;
+#else
     pid_t pid;
     int fd;
+    BYTE pending[2 * sizeof(float)];
+    size_t pending_bytes;
+#endif
     BYTE *owner;
     float gain, track_gain;
     bool paused;
     atomic_bool drained;
-} music = {.fd = -1};
+} music;
 
 static void mix_music(float *out, size_t bytes)
 {
-    if (music.fd < 0 || music.paused || atomic_load(&music.drained)) return;
-    ssize_t n = read(music.fd, out, bytes);
+    if (music.paused || atomic_load(&music.drained)) return;
+#if defined(REFRESH_LIBAV) || defined(_WIN32)
+    if (!music.decoder) return;
+#ifdef REFRESH_LIBAV
+    int n = av_music_read(out, (int)bytes);
+#else
+    int n = win_music_read(music.decoder, out, (int)bytes);
+#endif
+    if (n < 0) { atomic_store(&music.drained, true); return; }
+    size_t complete = (size_t)n;
+#else
+    if (!music.pid) return;
+    ssize_t n = host_decoder_read(music.fd, (BYTE *)out + music.pending_bytes, bytes - music.pending_bytes);
     if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
     if (n <= 0) {
         atomic_store(&music.drained, true);
         return;
     }
+    if (music.pending_bytes) memcpy(out, music.pending, music.pending_bytes);
+    size_t total = music.pending_bytes + (size_t)n;
+    music.pending_bytes = total % sizeof music.pending;
+    size_t complete = total - music.pending_bytes;
+    if (music.pending_bytes) {
+        memcpy(music.pending, (BYTE *)out + complete, music.pending_bytes);
+        memset((BYTE *)out + complete, 0, music.pending_bytes);
+    }
+#endif
     float gain = music.gain * music.track_gain;
-    for (size_t i = 0; i < (size_t)n / sizeof(float); ++i) out[i] *= gain;
+    for (size_t i = 0; i < complete / sizeof(float); ++i) out[i] *= gain;
 }
 
 static void audio_callback(void *unused, Uint8 *stream, int length)
@@ -368,16 +399,30 @@ enum {
 
 static void close_decoder(void)
 {
-    if (!music.pid) return;
+#ifdef REFRESH_LIBAV
+    if (!music.decoder) return;
     pthread_mutex_lock(&audio_mutex);
-    int fd = music.fd;
-    music.fd = -1;
+    music.decoder = false;
+    pthread_mutex_unlock(&audio_mutex);
+    av_music_close();
+#elif defined(_WIN32)
+    WinMusic *decoder = music.decoder;
+    if (!decoder) return;
+    pthread_mutex_lock(&audio_mutex);
+    music.decoder = NULL;
+    pthread_mutex_unlock(&audio_mutex);
+    win_music_close(decoder);
+#else
+    pid_t pid = music.pid;
+    if (!pid) return;
+    pthread_mutex_lock(&audio_mutex);
+    music.pid = 0;
     pthread_mutex_unlock(&audio_mutex);
     bool finished = atomic_load(&music.drained);
-    if (!host_decoder_finish(music.pid, finished) && finished)
+    if (!host_decoder_finish(pid, finished) && finished)
         fprintf(stderr, "Music: FFmpeg failed; continuing with effects only.\n");
-    close(fd);
-    music.pid = 0;
+    close(music.fd);
+#endif
     music.owner = NULL;
     atomic_store(&music.drained, false);
 }
@@ -438,6 +483,17 @@ static void MUSIC_CALL music_resume(BYTE *self)
 
 static int start_decoder(char *path, bool repeat, float track_gain)
 {
+#ifdef REFRESH_LIBAV
+    int error = av_music_open(path, audio_spec.freq, repeat);
+    if (error) return error;
+    pthread_mutex_lock(&audio_mutex);
+    music.decoder = true;
+#elif defined(_WIN32)
+    WinMusic *decoder = win_music_open(path, audio_spec.freq, repeat);
+    if (!decoder) return EIO;
+    pthread_mutex_lock(&audio_mutex);
+    music.decoder = decoder;
+#else
     /* The i386 host can use the system's normal (often 64-bit) FFmpeg.
      * Pass the resolved local path directly, never through a command shell. */
     char rate[16];
@@ -449,11 +505,13 @@ static int start_decoder(char *path, bool repeat, float track_gain)
     pid_t child;
     int error = host_decoder_start(args, &child, &fd, NULL);
     if (error) return error;
-    music.pid = child;
     pthread_mutex_lock(&audio_mutex);
+    music.pid = child;
+    music.pending_bytes = 0;
+    music.fd = fd;
+#endif
     music.track_gain = track_gain;
     music.paused = false;
-    music.fd = fd;
     pthread_mutex_unlock(&audio_mutex);
     return 0;
 }
@@ -462,7 +520,7 @@ static void MUSIC_CALL music_play(BYTE *self, int repeat)
 {
     music_stop(self);
     const char *name = (const char *)self + TRACK;
-    char path[PATH_MAX];
+    char path[HOST_MEDIA_PATH_CAP];
     if (!*name) return;
     if (!host_path(name, path, sizeof path, false)) {
         fputs("Music: cannot open the selected track\n", stderr);
@@ -476,7 +534,7 @@ static void MUSIC_CALL music_play(BYTE *self, int repeat)
     bool victory = !strcmp(name, "gamedata\\sound\\music\\music_winner.wma");
     int error = start_decoder(path, loop, victory ? 2.0f / one_db : 1.0f);
     if (error) {
-        fprintf(stderr, "Music: cannot start ffmpeg (%s); continuing with effects only.\n", strerror(error));
+        fprintf(stderr, "Music: cannot start decoder (%s); continuing with effects only.\n", strerror(error));
         return;
     }
     music.owner = self;
@@ -495,7 +553,7 @@ static void *MUSIC_CALL play_firework(void *self, const char *name, int stream,
                                      int repeat, int spatial, int unique, int volume)
 {
     void *(MUSIC_CALL *play)(void *, const char *, int, int, int, int, int) = (void *)0x4ad760;
-    if (!music.pid || music.paused || music.gain == 0)
+    if (!music.owner || music.paused || music.gain == 0)
         return play(self, name, stream, repeat, spatial, unique, volume);
 
     /* Play synchronously starts a reusable voice. Apply the trim after
@@ -1344,11 +1402,40 @@ static bool wave_seek(WaveStream *w, LONG position)
     return true;
 }
 
+static ssize_t wave_pread(int fd, void *buffer, size_t size, LONG position)
+{
+#ifdef _WIN32
+    OVERLAPPED offset = {.Offset = (DWORD)position};
+    DWORD count;
+    if (ReadFile((HANDLE)_get_osfhandle(fd), buffer, (DWORD)size, &count, &offset)) return count;
+    DWORD error = GetLastError();
+    if (error == ERROR_HANDLE_EOF) return 0;
+    errno = error == ERROR_OPERATION_ABORTED ? EINTR : EIO;
+    return -1;
+#else
+    return pread(fd, buffer, size, position);
+#endif
+}
+
+static int wave_open_file(const char *path)
+{
+#ifdef _WIN32
+    WCHAR wide[32768];
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, 32768)) {
+        errno = EINVAL;
+        return -1;
+    }
+    return _wopen(wide, _O_RDONLY | _O_BINARY | _O_NOINHERIT);
+#else
+    return open(path, O_RDONLY | O_CLOEXEC);
+#endif
+}
+
 static bool wave_fill(WaveStream *w, LONG position)
 {
     MMIOINFO *i = &w->info;
     ssize_t count;
-    do { count = pread(w->fd, i->pchBuffer, (size_t)i->cchBuffer, position); } while (count < 0 && errno == EINTR);
+    do { count = wave_pread(w->fd, i->pchBuffer, (size_t)i->cchBuffer, position); } while (count < 0 && errno == EINTR);
     if (count < 0) { i->wErrorRet = wave_error(errno); return false; }
     i->lBufOffset = position;
     i->lDiskOffset = position + (LONG)count;
@@ -1361,7 +1448,7 @@ static LONG wave_read(WaveStream *w, char *destination, LONG requested)
 {
     if (!w->info.pchBuffer) {
         ssize_t count;
-        do { count = pread(w->fd, destination, (size_t)requested, w->position); } while (count < 0 && errno == EINTR);
+        do { count = wave_pread(w->fd, destination, (size_t)requested, w->position); } while (count < 0 && errno == EINTR);
         if (count < 0) { w->info.wErrorRet = wave_error(errno); return -1; }
         w->position += count;
         w->info.lDiskOffset = w->position;
@@ -1402,15 +1489,21 @@ static HMMIO WINAPI host_mmioOpenA(LPSTR filename, MMIOINFO *info, DWORD flags)
         host_error = ERROR_NOT_SUPPORTED;
         return NULL;
     }
-    char path[PATH_MAX];
+    char path[HOST_MEDIA_PATH_CAP];
     if (!host_path(filename, path, sizeof(path), false)) {
         if (info) info->wErrorRet = MMIOERR_FILENOTFOUND;
         return NULL;
     }
-    int fd = open(path, O_RDONLY|O_CLOEXEC);
+    int fd = wave_open_file(path);
     if (fd < 0) { if (info) info->wErrorRet = wave_error(errno); return NULL; }
+#ifdef _WIN32
+    struct _stat64 st;
+    bool regular = _fstat64(fd, &st) == 0 && (st.st_mode & _S_IFMT) == _S_IFREG;
+#else
     struct stat st;
-    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > LONG_MAX) {
+    bool regular = fstat(fd, &st) == 0 && S_ISREG(st.st_mode);
+#endif
+    if (!regular || st.st_size > LONG_MAX) {
         close(fd);
         if (info) info->wErrorRet = MMIOERR_INVALIDFILE;
         return NULL;

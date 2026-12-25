@@ -37,14 +37,16 @@ struct Item { uint32_t label; int id; };
 #define vehicle (*(_Atomic(struct Item) *)ptr(GUEST_vehicle))
 #define host_settings (*(const Settings *)ptr(GUEST_host_settings))
 #else
-static atomic_uint frames;
+/* The native reporter reads these symbols via the generated exports.h,
+ * not through a reference visible to the i386 compiler. */
+static atomic_uint frames __attribute__((used));
 /* Only immutable, host-owned labels. Never follow a game object or read a
  * tooltip string from a signal handler, even if the object is still alive. */
 struct Item { const char *label; int id; };
-static _Atomic(struct Item) last_item = {"None", -1};
-static _Atomic(struct Item) vehicle;
+static _Atomic(struct Item) last_item __attribute__((used)) = (struct Item){"None", -1};
+static _Atomic(struct Item) vehicle __attribute__((used));
 _Static_assert(__atomic_always_lock_free(sizeof(struct Item), 0), "signal-safe selection snapshot");
-static atomic_uint last_click;
+static atomic_uint last_click __attribute__((used));
 
 void host_crash_frame(unsigned count)
 {

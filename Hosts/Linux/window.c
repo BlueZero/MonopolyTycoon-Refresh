@@ -413,14 +413,26 @@ static HCURSOR WINAPI host_LoadCursorA(HINSTANCE instance, const char *name)
 static HANDLE WINAPI host_LoadImageA(HINSTANCE instance, const char *name, UINT type, int width, int height, UINT flags)
 {
     if (type != IMAGE_CURSOR || !(flags & LR_LOADFROMFILE) || IS_INTRESOURCE(name)) return NULL;
+#ifdef _WIN32
+    char path[4 * 32768]; /* UTF-8 expansion of a maximum-length Windows path. */
+#else
     char path[PATH_MAX];
+#endif
     if (!host_path(name,path,sizeof path,false)) return NULL;
-    /* The installed CURs are 32x32, bottom-up 4bpp XOR plus a 1bpp AND mask. */
+    /* The installed CURs are 32x32, bottom-up 4bpp XOR plus a 1bpp AND mask.
+     * SDL opens UTF-8 paths through the wide Windows file API. */
     unsigned char b[766];
+#ifdef _WIN32
+    SDL_RWops *file = SDL_RWFromFile(path,"rb");
+    if (!file) return NULL;
+    size_t n = SDL_RWread(file,b,1,sizeof b);
+    SDL_RWclose(file);
+#else
     FILE *file = fopen(path,"rb");
     if (!file) return NULL;
     size_t n = fread(b,1,sizeof b,file);
     fclose(file);
+#endif
     if (n != sizeof b || b[2] != 2 || b[6] != 32 || b[7] != 32 || b[36] != 4 || b[18] != 22) return NULL;
     uint32_t pixels[32*32];
     for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {

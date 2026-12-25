@@ -4,7 +4,6 @@
 #include "calls.inc"
 #include <asm/hwcap2.h>
 #include <errno.h>
-#include <openssl/sha.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -16,8 +15,12 @@ extern const unsigned char image_start[], image_end[];
 extern uint32_t enter_guest(uint32_t fn, uint32_t stack, uint32_t teb);
 extern void host_crash_init(int state, uintptr_t base, size_t size);
 extern void host_crash_error(const char *format, uintptr_t caller);
+#ifdef REFRESH_LIBAV
+#include "av.h"
+#else
 extern int host_decoder_start(char *const args[], pid_t *child, int *output, int *sound);
 extern bool host_decoder_finish(pid_t child, bool finished);
+#endif
 
 void host_log(const char *format, ...)
 {
@@ -110,14 +113,23 @@ uint64_t gate_exit(const uint32_t *a) { exit(a[0]); }
 uint64_t gate__Exit(const uint32_t *a) { _Exit(a[0]); }
 uint64_t gate_verify_image(const uint32_t *a)
 {
-    unsigned char hash[SHA256_DIGEST_LENGTH];
-    return SHA256(ptr(a[0]), a[1], hash) && !memcmp(ptr(a[2]), hash, sizeof hash);
+    extern bool verify_image(const unsigned char *, size_t, const unsigned char *);
+    return verify_image(ptr(a[0]), a[1], ptr(a[2]));
 }
 uint64_t gate_settings_open(const uint32_t *a) { return settings_open(ptr(a[0]), ptr(a[1]), ptr(a[2]), a[3]); }
 uint64_t gate_settings_read(const uint32_t *a) { return settings_read(a[0], ptr(a[1])); }
 uint64_t gate_settings_save(const uint32_t *a) { return settings_save(a[0], ptr(a[1])); }
 uint64_t gate_host_crash_init(const uint32_t *a) { host_crash_init(a[0], a[1], a[2]); return 0; }
 uint64_t gate_host_crash_error(const uint32_t *a) { host_crash_error(ptr(a[0]), a[1]); return 0; }
+#ifdef REFRESH_LIBAV
+/* Only low, caller-owned PCM and RGB buffers cross the i386 boundary. */
+uint64_t gate_av_music_open(const uint32_t *a) { return av_music_open(ptr(a[0]), a[1], a[2]); }
+uint64_t gate_av_music_read(const uint32_t *a) { return av_music_read(ptr(a[0]), a[1]); }
+uint64_t gate_av_music_close(const uint32_t *a) { av_music_close(); return 0; }
+uint64_t gate_av_movie_open(const uint32_t *a) { return av_movie_open(ptr(a[0])); }
+uint64_t gate_av_movie_next(const uint32_t *a) { return av_movie_next(ptr(a[0]), ptr(a[1]), a[2]); }
+uint64_t gate_av_movie_close(const uint32_t *a) { av_movie_close(); return 0; }
+#else
 uint64_t gate_host_decoder_start(const uint32_t *a)
 {
     char *argv[64];
@@ -129,6 +141,7 @@ uint64_t gate_host_decoder_start(const uint32_t *a)
     return E2BIG;
 }
 uint64_t gate_host_decoder_finish(const uint32_t *a) { return host_decoder_finish(a[0], a[1]); }
+#endif
 uint64_t gate_fchdir(const uint32_t *a) { return fchdir(a[0]); }
 uint64_t gate_faccessat(const uint32_t *a) { return faccessat(a[0], ptr(a[1]), a[2], a[3]); }
 uint64_t gate_realpath(const uint32_t *a)

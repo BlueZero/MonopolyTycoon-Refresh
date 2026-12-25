@@ -10,6 +10,9 @@
 #include <stddef.h>
 #include <string.h>
 #include <sys/types.h>
+#ifdef REFRESH_GUEST
+#include <linux/limits.h>
+#endif
 #include <SDL.h>
 #include <windows.h>
 #include "settings.h"
@@ -53,8 +56,10 @@ void host_bind_call(uintptr_t site, uintptr_t destination);
 void host_panels_bind(const DisplayMode *mode);
 void host_startup_bind(void);
 void host_auction_bind(void);
+#if !defined(_WIN32) && !defined(REFRESH_LIBAV)
 int host_decoder_start(char *const args[], pid_t *child, int *output, int *sound);
 bool host_decoder_finish(pid_t child, bool finished);
+#endif
 void host_music_bind(void);
 void host_music_update(void);
 void host_audio_shutdown(void);
